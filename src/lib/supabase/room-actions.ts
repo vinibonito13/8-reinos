@@ -115,3 +115,56 @@ export async function judgeReleaseDraft(roomId: string, judgeCode: string) {
   const supabase = getSupabaseClient();
   unwrapVoid(await supabase.rpc("judge_release_draft", { p_room_id: roomId, p_judge_code: judgeCode }));
 }
+
+export async function submitDraftAction(args: {
+  roomId: string;
+  actorPlayerId: string;
+  stepIndex: number;
+  characterId: string;
+  judgeCode?: string;
+}) {
+  const supabase = getSupabaseClient();
+  unwrapVoid(
+    await supabase.rpc("submit_draft_action", {
+      p_room_id: args.roomId,
+      p_actor_player_id: args.actorPlayerId,
+      p_step_index: args.stepIndex,
+      p_character_id: args.characterId,
+      p_judge_code: args.judgeCode,
+    })
+  );
+}
+
+export async function applyTimeoutIfExpired(roomId: string): Promise<boolean> {
+  const supabase = getSupabaseClient();
+  return unwrap(await supabase.rpc("apply_timeout_if_expired", { p_room_id: roomId }));
+}
+
+export async function judgeApproveAction(roomId: string, judgeCode: string, stepIndex: number) {
+  const supabase = getSupabaseClient();
+  unwrapVoid(
+    await supabase.rpc("judge_approve_action", { p_room_id: roomId, p_judge_code: judgeCode, p_step_index: stepIndex })
+  );
+}
+
+export async function judgeVoidAction(roomId: string, judgeCode: string, stepIndex: number, reason: string) {
+  const supabase = getSupabaseClient();
+  unwrapVoid(
+    await supabase.rpc("judge_void_action", {
+      p_room_id: roomId,
+      p_judge_code: judgeCode,
+      p_step_index: stepIndex,
+      p_reason: reason,
+    })
+  );
+}
+
+export async function judgePauseTimer(roomId: string, judgeCode: string) {
+  const supabase = getSupabaseClient();
+  unwrapVoid(await supabase.rpc("judge_pause_timer", { p_room_id: roomId, p_judge_code: judgeCode }));
+}
+
+export async function judgeResumeTimer(roomId: string, judgeCode: string) {
+  const supabase = getSupabaseClient();
+  unwrapVoid(await supabase.rpc("judge_resume_timer", { p_room_id: roomId, p_judge_code: judgeCode }));
+}

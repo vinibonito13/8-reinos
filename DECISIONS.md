@@ -55,3 +55,22 @@ A identidade do jogador (`localStorage`) precisa ser lida de um jeito seguro pra
 
 ## Jogador recém-entrado via refetch explícito, não só Realtime
 Depois de `join_room_by_code`, o próprio cliente que acabou de entrar podia ver a si mesmo como "espectador" por um instante — a tela renderiza antes do Realtime ecoar de volta a própria escrita. Corrigido chamando um refetch direto de `room_players` assim que a identidade local é confirmada, em vez de esperar o Realtime (que ainda cuida de refletir as ações dos outros).
+
+## Sprint 3
+
+## `timer_pause_offset` como inteiro de segundos, não `interval` do Postgres
+Comecei a migration usando uma coluna `interval` pra acumular tempo pausado. Antes de rodar contra o banco, troquei pra `int` (segundos) — `interval` serializa como string num formato que varia (`"00:00:12"`, `"1 day 00:05:00"`, etc.) e não valeria a pena escrever/manter um parser em TypeScript só por causa disso. `extract(epoch from ...)::int` faz a conversão do lado do Postgres, na hora de acumular.
+
+## Bug de design real: anular um passo do meio sem cascata quebra a contagem de "passo atual"
+A primeira versão de `judge_void_action` só marcava `voided_at` no `step_index` pedido. Testando via RPC direto (criei uma sala, avancei 4 passos, anulei o passo 2 no meio): `current_step_index` (calculado como `count(draft_actions não anuladas)`) ficou em 3, mas o `step_index` 3 já existia e não era mais o "próximo" — a máquina de estados ficou inconsistente. Corrigido fazendo `judge_void_action` anular o passo alvo **e tudo que veio depois** dele na mesma chamada. Isso também é a leitura correta da frase do briefing "o jogo continua dali": o que foi escolhido depois de uma etapa errada foi escolhido com base numa informação que não vale mais.
+
+Encontrado e corrigido **antes** de qualquer UI de anulação existir — só testando a RPC isoladamente via curl. Vale como lembrete: testar a máquina de estados no isolamento antes de construir a tela em cima dela pagou o investimento aqui.
+
+## `submit_draft_action` aceita `judge_code` opcional em vez de o Juiz precisar de outro caminho
+A regra única de autorização ("controlled_by do assento, ou o Juiz") virou um parâmetro `p_judge_code default null` na mesma função — sem ele, só quem controla o assento passa; com o código certo, qualquer assento passa. Cheguei a considerar aceitar só `room_players.id` do Juiz (já público, visível pra qualquer um na sala via `room_players`), mas isso permitiria qualquer jogador se passar pelo Juiz só citando o `id` dele — por isso a validação sempre passa pelo `judge_code` (segredo real), nunca pelo `judge_player_id` sozinho.
+
+## Timeout: qualquer cliente conectado dispara, o servidor sempre reconfere
+Não tem cron nem processo de servidor rodando entre requisições no Supabase local/Vercel. Em vez disso, cada aba que está olhando o draft roda seu próprio cronômetro cosmético (`useCountdown`) e, quando ele cruza zero, chama `apply_timeout_if_expired(room_id)` — a função reconfere o prazo com `now()` do próprio Postgres antes de fazer qualquer coisa, então não importa se o relógio do navegador de alguém está errado ou se duas abas chamam quase ao mesmo tempo (o índice parcial cobre a corrida). Testado forçando `drafting_started_at` pro passado direto no banco: a chamada retornou `false` antes do prazo e `true`, com a ação automática certa (`auto: true`, personagem aleatório disponível, já aprovada), depois de forçar o prazo pra trás.
+
+## Confirmado ao vivo: o "nudge" client-side realmente propaga em cascata
+Durante o teste manual do timer, dois passos estouraram em sequência sem eu chamar a RPC manualmente pra o segundo — o próprio navegador da aba de teste, ao carregar e calcular que o prazo do passo seguinte também já tinha passado (por causa do tempo real gasto testando), disparou o segundo timeout sozinho. Confirma que o mecanismo "qualquer aba nudga, o servidor decide" funciona em cadeia sem coordenação nenhuma entre clientes.

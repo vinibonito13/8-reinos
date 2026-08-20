@@ -8,8 +8,10 @@ import { roomFormat, roomJudgeMode, roomStatus, seatTeam } from "@/lib/supabase/
 import {
   judgeAddHeadlessPlayer,
   judgeAuthenticate,
+  judgePauseTimer,
   judgeReassignSeat,
   judgeReleaseDraft,
+  judgeResumeTimer,
   judgeSetFormat,
   judgeSetMode,
 } from "@/lib/supabase/room-actions";
@@ -97,6 +99,20 @@ export default function JudgeLobbyPage({ params }: { params: Promise<{ judgeCode
       await judgeReleaseDraft(roomId, judgeCode);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "não deu pra liberar o draft");
+    }
+  }
+
+  async function handleTogglePause() {
+    if (!roomId || !room) return;
+    setActionError(null);
+    try {
+      if (room.timer_paused_at) {
+        await judgeResumeTimer(roomId, judgeCode);
+      } else {
+        await judgePauseTimer(roomId, judgeCode);
+      }
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "não deu pra mexer no cronômetro");
     }
   }
 
@@ -225,24 +241,36 @@ export default function JudgeLobbyPage({ params }: { params: Promise<{ judgeCode
           <div className="mt-8 flex items-center justify-between rounded-xl border border-border bg-surface p-4">
             <div>
               <p className="font-display text-sm font-semibold text-ink">
-                {status === "lobby" ? "Liberar draft" : "Draft já liberado"}
+                {status === "lobby" ? "Liberar draft" : "Draft em andamento"}
               </p>
               <p className="text-[12px] text-muted">
                 {status === "lobby"
                   ? unfilledCount > 0
                     ? `Faltam ${unfilledCount} assento(s) com dono e operador definidos.`
                     : "Todos os assentos estão prontos."
-                  : "A tela de draft chega no Sprint 3 — o lobby fica registrado aqui."}
+                  : room.timer_paused_at
+                    ? "Cronômetro pausado — ninguém perde o passo enquanto isso."
+                    : "Os jogadores já estão banindo e escolhendo. Painel de acompanhamento e anulação do juiz chega no Sprint 4 — acompanhe pela sala de um jogador por enquanto."}
               </p>
             </div>
-            <button
-              type="button"
-              disabled={!canRelease}
-              onClick={handleRelease}
-              className="shrink-0 rounded-full bg-gold px-5 py-2.5 text-[13.5px] font-semibold text-bg disabled:opacity-40"
-            >
-              Liberar draft
-            </button>
+            {status === "lobby" ? (
+              <button
+                type="button"
+                disabled={!canRelease}
+                onClick={handleRelease}
+                className="shrink-0 rounded-full bg-gold px-5 py-2.5 text-[13.5px] font-semibold text-bg disabled:opacity-40"
+              >
+                Liberar draft
+              </button>
+            ) : status === "drafting" ? (
+              <button
+                type="button"
+                onClick={handleTogglePause}
+                className="shrink-0 rounded-full border border-border px-5 py-2.5 text-[13.5px] font-semibold text-ink hover:border-gold/60"
+              >
+                {room.timer_paused_at ? "Retomar cronômetro" : "Pausar cronômetro"}
+              </button>
+            ) : null}
           </div>
         </div>
 

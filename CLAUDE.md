@@ -66,12 +66,16 @@ room_judge_secrets    — room_id, judge_code — tabela separada, SEM policy de
                         judge_code nunca aparece numa query direta.
 room_players          — nickname, role (player|judge|spectator), has_device, last_seen_at
 room_seats            — (room_id, team, seat_index) PK; occupant_player_id; controlled_by_player_id
-draft_actions         — Sprint 3. step_index, action, team, seat_index, character_id,
-                        actor_player_id, on_behalf_of_seat, created_at, approved_at,
+draft_actions         — step_index, action, team, seat_index, character_id, actor_player_id,
+                        auto (true = gerado por timeout), created_at, approved_at,
                         voided_at, voided_by_player_id, void_reason
                         UNIQUE (room_id, step_index)   WHERE voided_at IS NULL
                         UNIQUE (room_id, character_id) WHERE voided_at IS NULL
 ```
+
+`rooms` também carrega o estado do timer: `drafting_started_at` (âncora do passo 0), `timer_paused_at` (null = rodando), `timer_pause_offset_seconds` (inteiro — de propósito, não `interval` do Postgres, cujo formato de saída varia e não vale a pena parsear em TS).
+
+`team`/`seat_index` em `draft_actions` já identificam "por qual assento" a ação foi — não existe coluna `on_behalf_of_seat` separada como o prompt original sugeria; teria sido redundante.
 
 Toda escrita passa por função RPC `SECURITY DEFINER` (`supabase/migrations/0003_room_rpcs.sql`) — `rooms`/`room_players`/`room_seats` têm RLS com policy de **select apenas**, então insert/update/delete direto nas tabelas já fica bloqueado pra `anon`/`authenticated` independente da RPC existir. Cada RPC de juiz recebe o `judge_code` e revalida contra `room_judge_secrets` (`assert_judge()`) — a tela do juiz nunca é "confiável" só por estar na URL certa.
 
@@ -84,9 +88,10 @@ Invariantes que não devem ser quebrados:
 
 1. **`occupant` ≠ `controlled_by`.** O dono do assento (quem "é" aquele personagem) pode ser diferente de quem toca na tela. Resolve jogador sem celular sem precisar de exceção na regra de autorização. `claim_seat` (jogador) sempre iguala os dois; só `judge_reassign_seat` pode separá-los.
 2. **Um jogador só ocupa um assento por vez.** `claim_seat` e `judge_reassign_seat` esvaziam qualquer outro assento do mesmo `occupant_player_id` na sala antes de preencher o novo.
-3. **Ações do draft nunca são deletadas, só anuladas** (`voided_at`) — vale a partir do Sprint 3. Histórico completo é auditável.
+3. **Ações do draft nunca são deletadas, só anuladas** (`voided_at`). Histórico completo é auditável.
 4. **Índices únicos são parciais** (`WHERE voided_at IS NULL`). Sem isso, uma correção do juiz quebra o banco ao tentar reusar `step_index` ou `character_id`.
 5. **Trocar o formato (`judge_set_format`) recria os assentos do zero.** Só é permitido com `status = 'lobby'` — não existe draft em andamento pra perder dado.
+6. **Anular um passo anula em cascata tudo que veio depois dele.** `current_step_index` é `count(draft_actions não anuladas)` — se voidasse só o passo N deixando N+1 intacto, essa contagem ficaria inconsistente com o maior `step_index` em uso. Também é a leitura correta de "o jogo continua dali": o que foi escolhido depois de uma etapa errada foi escolhido com informação errada.
 
 ## Formato do draft
 
@@ -103,30 +108,36 @@ No 4v4 o pool se esgota — é regra intencional, confirmada pelo autor. **Nunca
 
 > O ator é autorizado a agir no passo N se for o `controlled_by_player_id` do assento daquele passo, **ou** se for o juiz da sala.
 
-Toda ação grava `actor_player_id` (quem tocou) e `on_behalf_of_seat` (por quem). Tela de resultado mostra o dono do assento; histórico mostra quem tocou.
+`submit_draft_action` implementa isso com um parâmetro opcional `p_judge_code`: sem ele, só o `controlled_by` do assento passa; com o `judge_code` correto, qualquer assento passa (é como o juiz age "por" um jogador, ex. numa desconexão). `team`/`seat_index` em cada linha de `draft_actions` já registram por qual assento a ação foi; `actor_player_id` registra quem de fato tocou — podem ser pessoas diferentes quando alguém opera em nome de outro assento.
 
 ### Timer
 
-30s por ação. Âncora: `COALESCE(approved_at, created_at)` da ação anterior. Timeout → `onTimeout: "random"` (vale pra ban e pick). O relógio client-side é cosmético — quem decide é o servidor. Juiz pode pausar.
+30s por ação. Âncora do passo 0: `rooms.drafting_started_at`. Âncora dos demais: `COALESCE(approved_at, created_at)` da ação anterior não anulada. `timer_pause_offset_seconds` desloca o prazo pra frente a cada pausa/retomada; ao registrar uma ação nova ou anular, ele e `timer_paused_at` voltam a zero — o próximo passo sempre começa com 30s inteiros.
+
+Quem decide se estourou é **sempre** o servidor: `apply_timeout_if_expired(room_id)` reconfere o prazo com o próprio relógio antes de agir. O cliente só chama essa RPC quando o cronômetro cosmético dele (`useCountdown`) cruza zero — qualquer aba conectada pode disparar, e o índice parcial em `draft_actions` protege contra corrida de duas chamadas quase simultâneas (`ON CONFLICT ... DO NOTHING`). Ao estourar, escolhe um personagem disponível aleatório, registra como `auto: true` e já aprovado (não faz sentido o juiz "aprovar" uma escolha ao acaso).
 
 ### Modos de condução do Juiz
 
-- **`gates`** (padrão): Juiz aprova só as transições de fase (`lobby→drafting`, `review→finished`); `drafting→review` é automático. Pode anular qualquer ação a qualquer momento.
-- **`strict`**: cada ban/pick fica pendente até aprovação do juiz. Custo: 16 aprovações num 4v4 — deixar isso visível na configuração da sala.
+- **`gates`** (padrão): Juiz aprova só as transições de fase (`lobby→drafting` via `judge_release_draft`, `review→finished` — homologação ainda não tem RPC/tela, chega no Sprint 4); `drafting→review` é automático assim que o último passo é registrado. Pode anular qualquer ação a qualquer momento via `judge_void_action`.
+- **`strict`**: cada ban/pick fica pendente (`approved_at is null`) até `judge_approve_action`. `submit_draft_action` recusa o próximo passo se o anterior ainda não foi aprovado. Custo: 16 aprovações num 4v4 — deixar isso visível na configuração da sala (já está, na tela do Juiz).
 
 ### Regras que só o servidor garante (RPC Postgres)
 
-`submit_draft_action`, `judge_void_action`, `judge_approve_gate`, `judge_reassign_seat`. Nunca confiar no cliente para: quem pode agir, disponibilidade do personagem, ordem do `step_index`, aprovação prévia em `strict`, autoria de anulação, transição automática de fase no último passo.
+`submit_draft_action`, `apply_timeout_if_expired`, `judge_void_action`, `judge_approve_action`, `judge_pause_timer`, `judge_resume_timer`. Nunca confiar no cliente para: quem pode agir, disponibilidade do personagem, ordem do `step_index`, aprovação prévia em `strict`, autoria de anulação, transição automática de fase no último passo, se o tempo realmente estourou.
 
-Realtime via `postgres_changes` (em `draft_actions` e `room_seats`, filtrado por `room_id`) + Presence. Sem polling.
+`draft_step_at(team_size, index)` (SQL) espelha `buildDraftFormat`/`src/lib/draft-format.ts` (TS) — as duas implementações da máquina de ciclos precisam concordar sempre; nenhuma lê a outra, então uma mudança na regra do draft exige editar as duas.
+
+Realtime via `postgres_changes` em `rooms`, `room_players`, `room_seats` e `draft_actions` (todas filtradas por `room_id`/`id`) + Presence. Sem polling — nem pro timer (é client-driven, mas server-verified).
 
 ## Rotas
 
 - `/` — início (logo, mapa, atalho pro compêndio, entrar em sala por código)
 - `/compendio`, `/personagem/[id]` — Sprint 1
 - `/sala/nova` — criação de sala (quem cria já é o Juiz)
-- `/sala/[code]` — lobby do jogador/espectador; pede apelido na primeira visita
-- `/juiz/[judgeCode]` — painel do Juiz; o link inteiro é o "código", não deixar vazar
+- `/sala/[code]` — lobby do jogador/espectador (`status = lobby`) **ou** tela de draft (`status ≠ lobby`) — a mesma rota, `DraftBoard` entra quando a sala já não está mais no lobby. Pede apelido na primeira visita.
+- `/juiz/[judgeCode]` — painel do Juiz; o link inteiro é o "código", não deixar vazar. Ainda só cobre o lobby (montar times, formato, pausar o timer) — a tela densa de acompanhamento/anulação do draft é Sprint 4.
+
+`src/components/draft/` — `DraftBoard` (orquestra o passo atual, timer e ações), `DraftCharacterGrid` (16 personagens com estado visual: disponível/banido/escolhido), `DraftInspector` (reaproveita `RadarChart`/`AbilityCard` do compêndio — tocar abre a ficha, confirmar é uma ação separada dentro dela, nunca o mesmo toque), `TeamPanel`, `DraftTimer`.
 
 Identidade do jogador vive em `localStorage` por código de sala (`src/lib/local-identity.ts`), lida via `useSyncExternalStore` — **cuidado**: `getSnapshot` precisa devolver a mesma referência entre chamadas quando o valor não mudou (`getLocalIdentitySnapshot` faz cache do JSON bruto), senão é loop infinito de render. O Juiz não usa `localStorage`: o `judgeCode` na URL já é a credencial, revalidada a cada carga via `judge_authenticate`.
 

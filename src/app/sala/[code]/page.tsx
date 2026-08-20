@@ -4,11 +4,13 @@ import { use, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { getSupabaseClient } from "@/lib/supabase/client";
 import { useRoomData } from "@/lib/supabase/use-room-data";
+import { useDraftActions } from "@/lib/supabase/use-draft-actions";
 import { usePresence } from "@/lib/supabase/use-presence";
 import { roomFormat, roomStatus, seatTeam } from "@/lib/supabase/room-types";
 import { claimSeat, joinRoomByCode, releaseSeat } from "@/lib/supabase/room-actions";
 import { getLocalIdentitySnapshot, setLocalIdentity, type LocalPlayerIdentity } from "@/lib/local-identity";
 import { SeatCard } from "@/components/SeatCard";
+import { DraftBoard } from "@/components/draft/DraftBoard";
 
 // localStorage é uma fonte externa: useSyncExternalStore lê ela do jeito
 // seguro pra hidratação (servidor não tem localStorage, então o snapshot
@@ -55,6 +57,7 @@ export default function PlayerLobbyPage({ params }: { params: Promise<{ code: st
 
   const roomId = identity?.roomId ?? roomIdFromCode;
   const { room, players, seats, loading, refetchPlayers } = useRoomData(roomId);
+  const draftActions = useDraftActions(roomId);
   const onlineIds = usePresence(roomId, identity?.playerId ?? null, identity?.nickname);
 
   // Quando acabamos de entrar, o RPC já confirmou a nova linha em
@@ -100,6 +103,32 @@ export default function PlayerLobbyPage({ params }: { params: Promise<{ code: st
     await releaseSeat(identity.playerId, roomId).catch(() => {});
   }
 
+  if (status !== "lobby") {
+    return (
+      <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-6">
+        <div className="mb-4 flex items-center justify-between">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-widest text-gold-strong">Sala {code}</p>
+            <p className="text-[12.5px] text-muted">
+              Olá, <span className="text-ink">{identity.nickname}</span>
+            </p>
+          </div>
+          <Link href="/" className="text-[12.5px] font-medium text-muted hover:text-ink">
+            sair
+          </Link>
+        </div>
+        <DraftBoard
+          room={room}
+          players={players}
+          seats={seats}
+          actions={draftActions}
+          myPlayerId={identity.playerId}
+          onlineIds={onlineIds}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto w-full max-w-2xl px-4 py-8 sm:px-6">
       <div className="flex items-center justify-between">
@@ -116,12 +145,7 @@ export default function PlayerLobbyPage({ params }: { params: Promise<{ code: st
         Olá, <span className="text-ink">{identity.nickname}</span> · formato {format.mode}
       </p>
 
-      {status !== "lobby" ? (
-        <div className="mt-6 rounded-xl border border-gold/30 bg-gold/10 p-5 text-center">
-          <p className="font-display text-lg text-ink">O juiz liberou o draft</p>
-          <p className="mt-1 text-[13px] text-muted">A tela de draft chega no Sprint 3 — por enquanto, seu assento fica registrado aqui.</p>
-        </div>
-      ) : myPlayer?.role !== "player" ? (
+      {myPlayer?.role !== "player" ? (
         <p className="mt-6 rounded-lg border border-border bg-surface p-4 text-[13px] text-muted">
           Você está assistindo como espectador — sem assento pra ocupar.
         </p>

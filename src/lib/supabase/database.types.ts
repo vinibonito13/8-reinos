@@ -76,6 +76,86 @@ export type Database = {
         }
         Relationships: []
       }
+      draft_actions: {
+        Row: {
+          action: string
+          actor_player_id: string
+          approved_at: string | null
+          auto: boolean
+          character_id: string
+          created_at: string
+          id: string
+          room_id: string
+          seat_index: number
+          step_index: number
+          team: string
+          void_reason: string | null
+          voided_at: string | null
+          voided_by_player_id: string | null
+        }
+        Insert: {
+          action: string
+          actor_player_id: string
+          approved_at?: string | null
+          auto?: boolean
+          character_id: string
+          created_at?: string
+          id?: string
+          room_id: string
+          seat_index: number
+          step_index: number
+          team: string
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by_player_id?: string | null
+        }
+        Update: {
+          action?: string
+          actor_player_id?: string
+          approved_at?: string | null
+          auto?: boolean
+          character_id?: string
+          created_at?: string
+          id?: string
+          room_id?: string
+          seat_index?: number
+          step_index?: number
+          team?: string
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by_player_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "draft_actions_actor_player_id_fkey"
+            columns: ["actor_player_id"]
+            isOneToOne: false
+            referencedRelation: "room_players"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "draft_actions_character_id_fkey"
+            columns: ["character_id"]
+            isOneToOne: false
+            referencedRelation: "characters"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "draft_actions_room_id_fkey"
+            columns: ["room_id"]
+            isOneToOne: false
+            referencedRelation: "rooms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "draft_actions_voided_by_player_id_fkey"
+            columns: ["voided_by_player_id"]
+            isOneToOne: false
+            referencedRelation: "room_players"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       room_judge_secrets: {
         Row: {
           judge_code: string
@@ -184,29 +264,38 @@ export type Database = {
         Row: {
           code: string
           created_at: string
+          drafting_started_at: string | null
           format: Json
           id: string
           judge_mode: string
           judge_player_id: string | null
           status: string
+          timer_pause_offset_seconds: number
+          timer_paused_at: string | null
         }
         Insert: {
           code: string
           created_at?: string
+          drafting_started_at?: string | null
           format?: Json
           id?: string
           judge_mode?: string
           judge_player_id?: string | null
           status?: string
+          timer_pause_offset_seconds?: number
+          timer_paused_at?: string | null
         }
         Update: {
           code?: string
           created_at?: string
+          drafting_started_at?: string | null
           format?: Json
           id?: string
           judge_mode?: string
           judge_player_id?: string | null
           status?: string
+          timer_pause_offset_seconds?: number
+          timer_paused_at?: string | null
         }
         Relationships: [
           {
@@ -223,6 +312,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      apply_timeout_if_expired: {
+        Args: { p_room_id: string }
+        Returns: boolean
+      }
       assert_judge: {
         Args: { p_judge_code: string; p_room_id: string }
         Returns: undefined
@@ -245,6 +338,14 @@ export type Database = {
           room_id: string
         }[]
       }
+      draft_step_at: {
+        Args: { p_index: number; p_team_size: number }
+        Returns: {
+          action: string
+          seat_index: number
+          team: string
+        }[]
+      }
       format_for_mode: { Args: { p_mode: string }; Returns: Json }
       generate_room_code: { Args: { p_length: number }; Returns: string }
       join_room_by_code: {
@@ -265,6 +366,10 @@ export type Database = {
         }
         Returns: string
       }
+      judge_approve_action: {
+        Args: { p_judge_code: string; p_room_id: string; p_step_index: number }
+        Returns: undefined
+      }
       judge_authenticate: {
         Args: { p_judge_code: string }
         Returns: {
@@ -272,6 +377,10 @@ export type Database = {
           judge_player_id: string
           room_id: string
         }[]
+      }
+      judge_pause_timer: {
+        Args: { p_judge_code: string; p_room_id: string }
+        Returns: undefined
       }
       judge_reassign_seat: {
         Args: {
@@ -297,6 +406,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      judge_resume_timer: {
+        Args: { p_judge_code: string; p_room_id: string }
+        Returns: undefined
+      }
       judge_set_format: {
         Args: { p_judge_code: string; p_mode: string; p_room_id: string }
         Returns: undefined
@@ -305,8 +418,27 @@ export type Database = {
         Args: { p_judge_code: string; p_mode: string; p_room_id: string }
         Returns: undefined
       }
+      judge_void_action: {
+        Args: {
+          p_judge_code: string
+          p_reason: string
+          p_room_id: string
+          p_step_index: number
+        }
+        Returns: undefined
+      }
       release_seat: {
         Args: { p_player_id: string; p_room_id: string }
+        Returns: undefined
+      }
+      submit_draft_action: {
+        Args: {
+          p_actor_player_id: string
+          p_character_id: string
+          p_judge_code?: string
+          p_room_id: string
+          p_step_index: number
+        }
         Returns: undefined
       }
       touch_player: { Args: { p_player_id: string }; Returns: undefined }
