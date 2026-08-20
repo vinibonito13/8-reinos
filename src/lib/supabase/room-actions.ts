@@ -168,3 +168,8 @@ export async function judgeResumeTimer(roomId: string, judgeCode: string) {
   const supabase = getSupabaseClient();
   unwrapVoid(await supabase.rpc("judge_resume_timer", { p_room_id: roomId, p_judge_code: judgeCode }));
 }
+
+export async function judgeHomologate(roomId: string, judgeCode: string) {
+  const supabase = getSupabaseClient();
+  unwrapVoid(await supabase.rpc("judge_homologate", { p_room_id: roomId, p_judge_code: judgeCode }));
+}

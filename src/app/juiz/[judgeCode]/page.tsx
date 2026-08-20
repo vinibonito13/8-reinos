@@ -4,18 +4,18 @@ import { use, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRoomData } from "@/lib/supabase/use-room-data";
 import { usePresence } from "@/lib/supabase/use-presence";
+import { useDraftActions } from "@/lib/supabase/use-draft-actions";
 import { roomFormat, roomJudgeMode, roomStatus, seatTeam } from "@/lib/supabase/room-types";
 import {
   judgeAddHeadlessPlayer,
   judgeAuthenticate,
-  judgePauseTimer,
   judgeReassignSeat,
   judgeReleaseDraft,
-  judgeResumeTimer,
   judgeSetFormat,
   judgeSetMode,
 } from "@/lib/supabase/room-actions";
 import { SeatCard } from "@/components/SeatCard";
+import { JudgeDraftPanel } from "@/components/draft/JudgeDraftPanel";
 
 export default function JudgeLobbyPage({ params }: { params: Promise<{ judgeCode: string }> }) {
   const { judgeCode } = use(params);
@@ -38,6 +38,7 @@ export default function JudgeLobbyPage({ params }: { params: Promise<{ judgeCode
 
   const { room, players, seats, loading } = useRoomData(roomId);
   const onlineIds = usePresence(roomId, judgePlayerId, "Juiz");
+  const draftActions = useDraftActions(roomId);
 
   if (authError) {
     return (
@@ -99,20 +100,6 @@ export default function JudgeLobbyPage({ params }: { params: Promise<{ judgeCode
       await judgeReleaseDraft(roomId, judgeCode);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "não deu pra liberar o draft");
-    }
-  }
-
-  async function handleTogglePause() {
-    if (!roomId || !room) return;
-    setActionError(null);
-    try {
-      if (room.timer_paused_at) {
-        await judgeResumeTimer(roomId, judgeCode);
-      } else {
-        await judgePauseTimer(roomId, judgeCode);
-      }
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : "não deu pra mexer no cronômetro");
     }
   }
 
@@ -188,72 +175,70 @@ export default function JudgeLobbyPage({ params }: { params: Promise<{ judgeCode
             </p>
           </div>
 
-          <div className="mt-6 grid gap-4 sm:grid-cols-2">
-            <div>
-              <p className="mb-2 text-[11px] font-semibold uppercase tracking-widest text-muted">Time A</p>
-              <div className="grid gap-2">
-                {teamSeats("A").map((seat) => (
-                  <SeatCard
-                    key={`${seat.team}-${seat.seat_index}`}
-                    seat={seat}
-                    players={players}
-                    editable
-                    onReassign={(occ, ctrl) => handleReassign("A", seat.seat_index, occ, ctrl)}
-                  />
-                ))}
+          {status !== "review" && status !== "finished" && (
+            <>
+              <div className="mt-6 grid gap-4 sm:grid-cols-2">
+                <div>
+                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-widest text-muted">Time A</p>
+                  <div className="grid gap-2">
+                    {teamSeats("A").map((seat) => (
+                      <SeatCard
+                        key={`${seat.team}-${seat.seat_index}`}
+                        seat={seat}
+                        players={players}
+                        editable
+                        onReassign={(occ, ctrl) => handleReassign("A", seat.seat_index, occ, ctrl)}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-widest text-muted">Time B</p>
+                  <div className="grid gap-2">
+                    {teamSeats("B").map((seat) => (
+                      <SeatCard
+                        key={`${seat.team}-${seat.seat_index}`}
+                        seat={seat}
+                        players={players}
+                        editable
+                        onReassign={(occ, ctrl) => handleReassign("B", seat.seat_index, occ, ctrl)}
+                      />
+                    ))}
+                  </div>
+                </div>
               </div>
-            </div>
-            <div>
-              <p className="mb-2 text-[11px] font-semibold uppercase tracking-widest text-muted">Time B</p>
-              <div className="grid gap-2">
-                {teamSeats("B").map((seat) => (
-                  <SeatCard
-                    key={`${seat.team}-${seat.seat_index}`}
-                    seat={seat}
-                    players={players}
-                    editable
-                    onReassign={(occ, ctrl) => handleReassign("B", seat.seat_index, occ, ctrl)}
-                  />
-                ))}
-              </div>
-            </div>
-          </div>
 
-          <button
-            type="button"
-            onClick={() => setAddingSeat({ team: "A", seatIndex: 0 })}
-            className="mt-4 text-[12.5px] font-medium text-muted underline decoration-dotted underline-offset-4 hover:text-ink"
-          >
-            + adicionar jogador sem dispositivo
-          </button>
+              <button
+                type="button"
+                onClick={() => setAddingSeat({ team: "A", seatIndex: 0 })}
+                className="mt-4 text-[12.5px] font-medium text-muted underline decoration-dotted underline-offset-4 hover:text-ink"
+              >
+                + adicionar jogador sem dispositivo
+              </button>
 
-          {addingSeat && roomId && (
-            <AddHeadlessPlayerForm
-              roomId={roomId}
-              judgeCode={judgeCode}
-              players={players}
-              seats={seats}
-              initial={addingSeat}
-              onDone={() => setAddingSeat(null)}
-            />
+              {addingSeat && roomId && (
+                <AddHeadlessPlayerForm
+                  roomId={roomId}
+                  judgeCode={judgeCode}
+                  players={players}
+                  seats={seats}
+                  initial={addingSeat}
+                  onDone={() => setAddingSeat(null)}
+                />
+              )}
+            </>
           )}
 
-          <div className="mt-8 flex items-center justify-between rounded-xl border border-border bg-surface p-4">
-            <div>
-              <p className="font-display text-sm font-semibold text-ink">
-                {status === "lobby" ? "Liberar draft" : "Draft em andamento"}
-              </p>
-              <p className="text-[12px] text-muted">
-                {status === "lobby"
-                  ? unfilledCount > 0
+          {status === "lobby" ? (
+            <div className="mt-8 flex items-center justify-between rounded-xl border border-border bg-surface p-4">
+              <div>
+                <p className="font-display text-sm font-semibold text-ink">Liberar draft</p>
+                <p className="text-[12px] text-muted">
+                  {unfilledCount > 0
                     ? `Faltam ${unfilledCount} assento(s) com dono e operador definidos.`
-                    : "Todos os assentos estão prontos."
-                  : room.timer_paused_at
-                    ? "Cronômetro pausado — ninguém perde o passo enquanto isso."
-                    : "Os jogadores já estão banindo e escolhendo. Painel de acompanhamento e anulação do juiz chega no Sprint 4 — acompanhe pela sala de um jogador por enquanto."}
-              </p>
-            </div>
-            {status === "lobby" ? (
+                    : "Todos os assentos estão prontos."}
+                </p>
+              </div>
               <button
                 type="button"
                 disabled={!canRelease}
@@ -262,16 +247,14 @@ export default function JudgeLobbyPage({ params }: { params: Promise<{ judgeCode
               >
                 Liberar draft
               </button>
-            ) : status === "drafting" ? (
-              <button
-                type="button"
-                onClick={handleTogglePause}
-                className="shrink-0 rounded-full border border-border px-5 py-2.5 text-[13.5px] font-semibold text-ink hover:border-gold/60"
-              >
-                {room.timer_paused_at ? "Retomar cronômetro" : "Pausar cronômetro"}
-              </button>
-            ) : null}
-          </div>
+            </div>
+          ) : (
+            roomId && (
+              <div className="mt-8">
+                <JudgeDraftPanel room={room} players={players} seats={seats} actions={draftActions} roomId={roomId} judgeCode={judgeCode} />
+              </div>
+            )
+          )}
         </div>
 
         <aside>

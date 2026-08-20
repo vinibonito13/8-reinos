@@ -118,12 +118,12 @@ Quem decide se estourou é **sempre** o servidor: `apply_timeout_if_expired(room
 
 ### Modos de condução do Juiz
 
-- **`gates`** (padrão): Juiz aprova só as transições de fase (`lobby→drafting` via `judge_release_draft`, `review→finished` — homologação ainda não tem RPC/tela, chega no Sprint 4); `drafting→review` é automático assim que o último passo é registrado. Pode anular qualquer ação a qualquer momento via `judge_void_action`.
+- **`gates`** (padrão): Juiz aprova só as transições de fase (`lobby→drafting` via `judge_release_draft`, `review→finished` via `judge_homologate`); `drafting→review` é automático assim que o último passo é registrado. Pode anular qualquer ação a qualquer momento via `judge_void_action` (menos depois de homologado — `status = finished` é ponto sem volta, a própria RPC recusa).
 - **`strict`**: cada ban/pick fica pendente (`approved_at is null`) até `judge_approve_action`. `submit_draft_action` recusa o próximo passo se o anterior ainda não foi aprovado. Custo: 16 aprovações num 4v4 — deixar isso visível na configuração da sala (já está, na tela do Juiz).
 
 ### Regras que só o servidor garante (RPC Postgres)
 
-`submit_draft_action`, `apply_timeout_if_expired`, `judge_void_action`, `judge_approve_action`, `judge_pause_timer`, `judge_resume_timer`. Nunca confiar no cliente para: quem pode agir, disponibilidade do personagem, ordem do `step_index`, aprovação prévia em `strict`, autoria de anulação, transição automática de fase no último passo, se o tempo realmente estourou.
+`submit_draft_action`, `apply_timeout_if_expired`, `judge_void_action`, `judge_approve_action`, `judge_pause_timer`, `judge_resume_timer`, `judge_homologate`. Nunca confiar no cliente para: quem pode agir, disponibilidade do personagem, ordem do `step_index`, aprovação prévia em `strict`, autoria de anulação, transição automática de fase no último passo, se o tempo realmente estourou, se a sala já foi homologada (bloqueia qualquer anulação depois disso).
 
 `draft_step_at(team_size, index)` (SQL) espelha `buildDraftFormat`/`src/lib/draft-format.ts` (TS) — as duas implementações da máquina de ciclos precisam concordar sempre; nenhuma lê a outra, então uma mudança na regra do draft exige editar as duas.
 
@@ -135,9 +135,9 @@ Realtime via `postgres_changes` em `rooms`, `room_players`, `room_seats` e `draf
 - `/compendio`, `/personagem/[id]` — Sprint 1
 - `/sala/nova` — criação de sala (quem cria já é o Juiz)
 - `/sala/[code]` — lobby do jogador/espectador (`status = lobby`) **ou** tela de draft (`status ≠ lobby`) — a mesma rota, `DraftBoard` entra quando a sala já não está mais no lobby. Pede apelido na primeira visita.
-- `/juiz/[judgeCode]` — painel do Juiz; o link inteiro é o "código", não deixar vazar. Ainda só cobre o lobby (montar times, formato, pausar o timer) — a tela densa de acompanhamento/anulação do draft é Sprint 4.
+- `/juiz/[judgeCode]` — painel do Juiz; o link inteiro é o "código", não deixar vazar. Lobby (montar times, formato) quando `status = lobby`; `JudgeDraftPanel` (sequência completa de passos, timer com pausa, aprovação em modo strict, anulação com motivo, composição final e homologação) quando `status` é `drafting`/`review`/`finished`. Edição de assentos (`SeatCard`, adicionar jogador sem dispositivo) só aparece em `lobby`/`drafting` — depois de `review` a composição já está fechada, editar assento não faz mais sentido.
 
-`src/components/draft/` — `DraftBoard` (orquestra o passo atual, timer e ações), `DraftCharacterGrid` (16 personagens com estado visual: disponível/banido/escolhido), `DraftInspector` (reaproveita `RadarChart`/`AbilityCard` do compêndio — tocar abre a ficha, confirmar é uma ação separada dentro dela, nunca o mesmo toque), `TeamPanel`, `DraftTimer`.
+`src/components/draft/` — `DraftBoard` (tela do jogador: orquestra o passo atual, timer e ações), `DraftCharacterGrid` (16 personagens com estado visual: disponível/banido/escolhido), `DraftInspector` (reaproveita `RadarChart`/`AbilityCard` do compêndio — tocar abre a ficha, confirmar é uma ação separada dentro dela, nunca o mesmo toque), `TeamPanel`, `DraftTimer`, `JudgeDraftPanel` (tela do juiz: mesma sequência de passos que o jogador vê, mas com controles de aprovação/anulação/homologação ao lado de cada linha — densidade em vez de simplicidade, como pede a direção visual).
 
 Identidade do jogador vive em `localStorage` por código de sala (`src/lib/local-identity.ts`), lida via `useSyncExternalStore` — **cuidado**: `getSnapshot` precisa devolver a mesma referência entre chamadas quando o valor não mudou (`getLocalIdentitySnapshot` faz cache do JSON bruto), senão é loop infinito de render. O Juiz não usa `localStorage`: o `judgeCode` na URL já é a credencial, revalidada a cada carga via `judge_authenticate`.
 

@@ -74,3 +74,17 @@ Não tem cron nem processo de servidor rodando entre requisições no Supabase l
 
 ## Confirmado ao vivo: o "nudge" client-side realmente propaga em cascata
 Durante o teste manual do timer, dois passos estouraram em sequência sem eu chamar a RPC manualmente pra o segundo — o próprio navegador da aba de teste, ao carregar e calcular que o prazo do passo seguinte também já tinha passado (por causa do tempo real gasto testando), disparou o segundo timeout sozinho. Confirma que o mecanismo "qualquer aba nudga, o servidor decide" funciona em cadeia sem coordenação nenhuma entre clientes.
+
+## Sprint 4
+
+## Uma tela do juiz para drafting/review/finished, não três
+Cheguei a considerar um componente `JudgeDraftPanel` (acompanhamento denso durante o draft) separado de um `JudgeReviewPanel` (composição final + homologação). Juntei os dois num só: a sequência de passos com anulação é útil nas três fases (inclusive depois do draft completo, antes de homologar — o juiz pode anular um pick errado na revisão e o `judge_void_action` já reabre `status = drafting` sozinho), e a composição final por time só faz sentido mostrar a partir de `review`. Manter num componente só evitou duplicar a tabela de passos e deixou a transição review→drafting (por anulação) visualmente contínua — a mesma tela só troca o que exibe em cima, não recarrega outra coisa.
+
+## `judge_homologate`: único RPC que faltava do Sprint 3 pro Sprint 4
+Todo o resto da autoridade do juiz (anular com motivo, aprovar em modo strict, pausar/retomar) já existia desde o Sprint 3 — só a transição `review → finished` não tinha função própria (ficou marcada como pendência no CLAUDE.md). Ponto sem volta: depois de `finished`, `judge_void_action` recusa (checagem que já existia, só nunca tinha sido exercida por não haver como chegar em `finished`). Testado via RPC direto: homologar, depois tentar anular — RPC recusa com a mensagem certa.
+
+## Anular em cascata, testado via UI de verdade
+O void em cascata (decisão do Sprint 3) só tinha sido testado via curl. Testei agora clicando "anular" na tela do juiz num passo do meio de um draft em andamento: o passo alvo e tudo depois dele sumiram da sequência ativa, o motivo do cascata apareceu automaticamente nos passos arrastados junto ("desfeito junto com o passo N"), e o passo atual voltou pro índice certo — sem eu precisar recarregar a página (Realtime propaga a mudança em `draft_actions`, só com alguns segundos de atraso local que não é bug, é a latência normal do Supabase local).
+
+## Painel de edição de assentos escondido depois de `review`
+`judge_reassign_seat` continua funcionando no banco em qualquer status (a RPC nunca teve essa checagem), mas escondi o card de assentos editáveis da UI quando `status` é `review` ou `finished` — reatribuir "quem controla o quê" depois que o draft já acabou não tem efeito nenhum sobre o resultado, só polui a tela densa que o juiz mais precisa nesse momento (conferir a composição final). Fica disponível de novo automaticamente se uma anulação durante a revisão reabrir o draft.

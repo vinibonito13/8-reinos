@@ -378,6 +378,10 @@ export type Database = {
           room_id: string
         }[]
       }
+      judge_homologate: {
+        Args: { p_judge_code: string; p_room_id: string }
+        Returns: undefined
+      }
       judge_pause_timer: {
         Args: { p_judge_code: string; p_room_id: string }
         Returns: undefined
