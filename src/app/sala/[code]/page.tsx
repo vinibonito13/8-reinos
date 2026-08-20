@@ -124,6 +124,7 @@ export default function PlayerLobbyPage({ params }: { params: Promise<{ code: st
           actions={draftActions}
           myPlayerId={identity.playerId}
           onlineIds={onlineIds}
+          code={code}
         />
       </div>
     );

@@ -88,3 +88,17 @@ O void em cascata (decisão do Sprint 3) só tinha sido testado via curl. Testei
 
 ## Painel de edição de assentos escondido depois de `review`
 `judge_reassign_seat` continua funcionando no banco em qualquer status (a RPC nunca teve essa checagem), mas escondi o card de assentos editáveis da UI quando `status` é `review` ou `finished` — reatribuir "quem controla o quê" depois que o draft já acabou não tem efeito nenhum sobre o resultado, só polui a tela densa que o juiz mais precisa nesse momento (conferir a composição final). Fica disponível de novo automaticamente se uma anulação durante a revisão reabrir o draft.
+
+## Sprint 5
+
+## `ResultScreen` fecha o mesmo arco visual que a tela inicial abriu
+Pedido explícito do usuário nesse sprint: caprichar no design da experiência final, não só função. Em vez de inventar um visual novo pra tela de resultado, reaproveitei dois motivos que já existiam no produto — o herói com o mapa + vinheta radial da tela inicial (mesmo `mapa-8-reinos.jpg`, mesma técnica de gradiente) pro cabeçalho, e o cartão de personagem do compêndio (portrait 4:5 + véu na cor do reino + nome em Cinzel) pro roster final, só acrescentando o nome de quem jogou. Terminar a sessão com o mesmo objeto visual que abriu ela é a decisão de design em si — não é economia de esforço, é fazer a jornada parecer uma coisa só.
+
+## Botão "compartilhar resultado" — utilidade real, não enfeite
+O grupo joga em mesa física; o resultado do draft normalmente ia parar num print de tela ou reescrito à mão num chat. O botão monta um resumo em texto simples (times, quem escolheu o quê, banidos) e copia pro clipboard via `navigator.clipboard.writeText` — sem popup, sem outro serviço. Falha em silêncio se o clipboard não estiver disponível (contexto não seguro, por exemplo): não é crítico o bastante pra merecer um estado de erro dedicado, e o texto já está montado na tela pra copiar manualmente se precisar.
+
+## Hooks do React não podem ser condicionais — `DraftBoard` quase quebrou essa regra
+Primeira tentativa: `if (room.status === "finished") return <ResultScreen ... />` logo no topo de `DraftBoard`, antes de `useCountdown`/`useEffect`/`useState`. ESLint (`react-hooks/rules-of-hooks`) pegou na hora: quando `finished` é `true`, os hooks depois do `return` simplesmente não rodam nesse render, e React perde a contagem de hooks entre renders. Corrigido movendo a checagem pro fim da função, depois de todo hook já ter sido chamado incondicionalmente — o desvio pro `ResultScreen` vira só a última linha antes do JSX normal, não mais um corte no meio da função.
+
+## 404 e estados vazios: a maior parte já existia
+Boa parte do que o Sprint 5 pedia (sala não encontrada, link de juiz inválido, compêndio sem resultado pro filtro, erro de criação de sala) já tinha sido implementado nos sprints anteriores por hábito, não por checklist. Faltava só um `not-found.tsx` com a cara do produto (o Next usa um 404 genérico sem ele) — adicionado.

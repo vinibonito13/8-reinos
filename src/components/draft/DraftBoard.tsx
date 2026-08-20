@@ -20,6 +20,7 @@ import { DraftCharacterGrid, type CharacterDraftStatus } from "./DraftCharacterG
 import { DraftInspector } from "./DraftInspector";
 import { DraftTimer } from "./DraftTimer";
 import { TeamPanel } from "./TeamPanel";
+import { ResultScreen } from "./ResultScreen";
 
 const ALL_CHARACTERS = getAllCharacters();
 
@@ -30,6 +31,7 @@ export function DraftBoard({
   actions,
   myPlayerId,
   onlineIds,
+  code,
 }: {
   room: RoomRow;
   players: PlayerRow[];
@@ -37,7 +39,10 @@ export function DraftBoard({
   actions: DraftActionRow[];
   myPlayerId: string | null;
   onlineIds: Set<string>;
+  code: string;
 }) {
+  const finished = room.status === "finished";
+
   const format = buildDraftFormat(roomFormat(room).mode);
   const currentIndex = getCurrentStepIndex(actions);
   const currentStep = format.steps[currentIndex] ?? null;
@@ -101,14 +106,16 @@ export function DraftBoard({
   const picksB = getTeamPicks(actions, "B").map((a) => ({ seatIndex: a.seat_index, character: getCharacterById(a.character_id) }));
   const remaining = ALL_CHARACTERS.length - unavailable.size;
 
+  if (finished) {
+    return <ResultScreen room={room} players={players} seats={seats} actions={actions} code={code} />;
+  }
+
   return (
     <div>
       {complete ? (
         <div className="rounded-xl border border-gold/30 bg-gold/10 p-5 text-center">
           <p className="font-display text-lg text-ink">Draft completo</p>
-          <p className="mt-1 text-[13px] text-muted">
-            {room.status === "finished" ? "A partida foi homologada pelo juiz." : "Aguardando revisão do juiz."}
-          </p>
+          <p className="mt-1 text-[13px] text-muted">Aguardando revisão do juiz.</p>
         </div>
       ) : (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-3">
