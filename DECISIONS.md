@@ -102,3 +102,10 @@ Primeira tentativa: `if (room.status === "finished") return <ResultScreen ... />
 
 ## 404 e estados vazios: a maior parte já existia
 Boa parte do que o Sprint 5 pedia (sala não encontrada, link de juiz inválido, compêndio sem resultado pro filtro, erro de criação de sala) já tinha sido implementado nos sprints anteriores por hábito, não por checklist. Faltava só um `not-found.tsx` com a cara do produto (o Next usa um 404 genérico sem ele) — adicionado.
+
+## Deploy: repositório e Supabase hospedado ligados; Vercel ficou pro usuário terminar
+`gh` CLI não estava instalado e nem `supabase login`/`vercel login`/o MCP do Vercel funcionam disparados por mim — todos exigem um fluxo de navegador que precisa de TTY real, que minha ferramenta de shell não tem (não é falta de instalação, as próprias CLIs recusam o modo automático fora de terminal interativo). O usuário rodou os logins no terminal dele; depois disso `npx supabase ...` e `git push` (via Git Credential Manager do Windows) funcionaram normalmente através de mim, porque o token/credencial fica salvo na configuração global do usuário, não precisa de TTY de novo.
+
+Repositório criado manualmente pelo usuário em `github.com/vinibonito13/8-reinos` (sem `gh` CLI, só `git remote add` + `git push`). Projeto Supabase hospedado (`czzymhayfbegqmrcadcc`) já existia da tentativa de login anterior — linkado e com as 8 migrations aplicadas via `supabase db push`, sem precisar de senha de banco (o link usa o token da CLI). `SUPABASE_SERVICE_ROLE_KEY` do `.env.example` nunca foi usada em lugar nenhum do código — confirmado por busca antes de decidir não configurá-la em produção, é uma credencial a menos pra gerenciar.
+
+O Vercel MCP continuou "não conectado" mesmo depois do usuário rodar `/mcp` — não investiguei mais fundo (não é um problema do código do projeto), e o caminho mais confiável que sobrou é o próprio dashboard do Vercel (importar o repo do GitHub, colar as duas variáveis públicas, deploy) — zero fricção de autenticação porque não depende de CLI nem de MCP.

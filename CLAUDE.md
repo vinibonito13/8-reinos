@@ -25,6 +25,13 @@ npm run dev
 
 `npx supabase db reset` reaplica todas as migrations do zero (inclui o seed dos personagens). `npx supabase gen types typescript --local > src/lib/supabase/database.types.ts` depois de qualquer migration nova — nunca editar esse arquivo à mão.
 
+### Deploy
+
+- Repositório: `github.com/vinibonito13/8-reinos` (branch `master`).
+- Projeto Supabase hospedado: ref `czzymhayfbegqmrcadcc` (`https://czzymhayfbegqmrcadcc.supabase.co`), linkado via `npx supabase link --project-ref czzymhayfbegqmrcadcc`. `npx supabase db push` aplica migrations novas nele (não precisa de `db reset` — isso é só pro banco local).
+- Vercel: importar o repo do GitHub direto no dashboard (zero config — Next.js é autodetectado). Variáveis de ambiente do projeto: `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_ANON_KEY`, valores em Supabase dashboard → Project Settings → API. `SUPABASE_SERVICE_ROLE_KEY` não é usada em lugar nenhum do código (toda escrita passa por RPC com a anon key) — não precisa configurar em produção.
+- No Supabase dashboard, checar que Auth → URL Configuration não bloqueia o domínio do Vercel se algum dia auth entrar em cena (hoje o produto não usa autenticação, então isso não afeta nada agora).
+
 ## Estrutura de dados dos personagens
 
 `src/data/characters.json` é a **fonte de verdade**, transcrita literalmente das fichas oficiais.
