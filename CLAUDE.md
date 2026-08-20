@@ -15,6 +15,16 @@ Autor do jogo: Daniel. Contexto completo do produto está no prompt original do 
 
 Mobile-first para jogadores. A tela do Juiz é a exceção — pode e deve usar largura de tablet/notebook, com mais densidade de informação.
 
+### Rodando localmente
+
+```
+npx supabase start          # sobe Postgres/Realtime/Studio locais via Docker
+cp .env.example .env.local  # preencher com as credenciais que `supabase start` imprime
+npm run dev
+```
+
+`npx supabase db reset` reaplica todas as migrations do zero (inclui o seed dos personagens). `npx supabase gen types typescript --local > src/lib/supabase/database.types.ts` depois de qualquer migration nova — nunca editar esse arquivo à mão.
+
 ## Estrutura de dados dos personagens
 
 `src/data/characters.json` é a **fonte de verdade**, transcrita literalmente das fichas oficiais.
@@ -40,27 +50,43 @@ Para reprocessar os assets a partir da pasta original: `node scripts/process-ass
 ## Papéis
 
 - **Jogador** — ocupa um assento, age quando é a vez daquele assento.
-- **Juiz** — não ocupa assento, não escolhe personagem para si (salvo decisão em `[PREENCHER]` no prompt original — ainda em aberto). Monta times, adiciona jogador sem dispositivo, age em nome de qualquer assento, anula qualquer ação, libera transições de fase. Entra por um código separado (`judge_code`), nunca pelo código de sala dos jogadores.
-- **Espectador** — entra pelo código, vê, não age.
+- **Juiz** — não ocupa assento, não escolhe personagem para si (assumido — `[PREENCHER]` do prompt original nunca foi confirmado pelo Daniel; se algum dia ele jogar enquanto arbitra, isso vira confiança de mesa, não regra de software). Monta times, adiciona jogador sem dispositivo, age em nome de qualquer assento, anula qualquer ação, libera transições de fase. Entra por um código separado (`judge_code`), nunca pelo código de sala dos jogadores.
+- **Espectador** — entra pelo código, vê, não age. Quem entra numa sala escolhe explicitamente "só quero assistir" na tela de entrada.
 
 ## Modelo de dados (Supabase/Postgres)
 
+Schema real em `supabase/migrations/`. Resumo:
+
 ```
-characters        — seed a partir de characters.json. Somente leitura.
-rooms              — code (6 chars, sem O/0/I/1), judge_code, status, format (jsonb), judge_mode, judge_player_id
-room_players       — nickname, role (player|judge|spectator), has_device, last_seen_at
-room_seats         — (room_id, team, seat_index) PK; occupant_player_id; controlled_by_player_id
-draft_actions      — step_index, action, team, seat_index, character_id, actor_player_id, on_behalf_of_seat,
-                     created_at, approved_at, voided_at, voided_by_player_id, void_reason
-                     UNIQUE (room_id, step_index)   WHERE voided_at IS NULL
-                     UNIQUE (room_id, character_id) WHERE voided_at IS NULL
+characters           — seed a partir de characters.json (0004). Somente leitura.
+rooms                 — code (6 chars, sem O/0/I/1), status, format (jsonb {mode, teamSize}),
+                        judge_mode, judge_player_id, created_at
+room_judge_secrets    — room_id, judge_code — tabela separada, SEM policy de select
+                        pra anon/authenticated (nem RLS libera). Só rooms.code é público;
+                        judge_code nunca aparece numa query direta.
+room_players          — nickname, role (player|judge|spectator), has_device, last_seen_at
+room_seats            — (room_id, team, seat_index) PK; occupant_player_id; controlled_by_player_id
+draft_actions         — Sprint 3. step_index, action, team, seat_index, character_id,
+                        actor_player_id, on_behalf_of_seat, created_at, approved_at,
+                        voided_at, voided_by_player_id, void_reason
+                        UNIQUE (room_id, step_index)   WHERE voided_at IS NULL
+                        UNIQUE (room_id, character_id) WHERE voided_at IS NULL
 ```
 
-Três invariantes que não devem ser quebrados:
+Toda escrita passa por função RPC `SECURITY DEFINER` (`supabase/migrations/0003_room_rpcs.sql`) — `rooms`/`room_players`/`room_seats` têm RLS com policy de **select apenas**, então insert/update/delete direto nas tabelas já fica bloqueado pra `anon`/`authenticated` independente da RPC existir. Cada RPC de juiz recebe o `judge_code` e revalida contra `room_judge_secrets` (`assert_judge()`) — a tela do juiz nunca é "confiável" só por estar na URL certa.
 
-1. **`occupant` ≠ `controlled_by`.** O dono do assento (quem "é" aquele personagem) pode ser diferente de quem toca na tela. Resolve jogador sem celular sem precisar de exceção na regra de autorização.
-2. **Ações nunca são deletadas, só anuladas** (`voided_at`). Histórico completo é auditável.
-3. **Índices únicos são parciais** (`WHERE voided_at IS NULL`). Sem isso, uma correção do juiz quebra o banco ao tentar reusar `step_index` ou `character_id`.
+Duas pegadinhas do Supabase local que já mordi, documentadas pra não repetir:
+
+1. **RLS não libera acesso sozinha.** PostgREST também exige `GRANT SELECT` de tabela pro role (`anon`/`authenticated`) — sem isso, `42501` mesmo com a policy em vigor. Ver `0005_grants.sql`.
+2. **Realtime não escuta tabela nenhuma por padrão.** `postgres_changes` só dispara pra tabelas explicitamente adicionadas à publication `supabase_realtime` (`alter publication supabase_realtime add table ...`). Sem isso os RPCs escrevem certinho e a UI simplesmente nunca atualiza — nenhum erro, nenhum aviso. Ver `0006_realtime.sql`.
+
+Invariantes que não devem ser quebrados:
+
+1. **`occupant` ≠ `controlled_by`.** O dono do assento (quem "é" aquele personagem) pode ser diferente de quem toca na tela. Resolve jogador sem celular sem precisar de exceção na regra de autorização. `claim_seat` (jogador) sempre iguala os dois; só `judge_reassign_seat` pode separá-los.
+2. **Um jogador só ocupa um assento por vez.** `claim_seat` e `judge_reassign_seat` esvaziam qualquer outro assento do mesmo `occupant_player_id` na sala antes de preencher o novo.
+3. **Ações do draft nunca são deletadas, só anuladas** (`voided_at`) — vale a partir do Sprint 3. Histórico completo é auditável.
+4. **Índices únicos são parciais** (`WHERE voided_at IS NULL`). Sem isso, uma correção do juiz quebra o banco ao tentar reusar `step_index` ou `character_id`.
+5. **Trocar o formato (`judge_set_format`) recria os assentos do zero.** Só é permitido com `status = 'lobby'` — não existe draft em andamento pra perder dado.
 
 ## Formato do draft
 
@@ -94,9 +120,19 @@ Toda ação grava `actor_player_id` (quem tocou) e `on_behalf_of_seat` (por quem
 
 Realtime via `postgres_changes` (em `draft_actions` e `room_seats`, filtrado por `room_id`) + Presence. Sem polling.
 
+## Rotas
+
+- `/` — início (logo, mapa, atalho pro compêndio, entrar em sala por código)
+- `/compendio`, `/personagem/[id]` — Sprint 1
+- `/sala/nova` — criação de sala (quem cria já é o Juiz)
+- `/sala/[code]` — lobby do jogador/espectador; pede apelido na primeira visita
+- `/juiz/[judgeCode]` — painel do Juiz; o link inteiro é o "código", não deixar vazar
+
+Identidade do jogador vive em `localStorage` por código de sala (`src/lib/local-identity.ts`), lida via `useSyncExternalStore` — **cuidado**: `getSnapshot` precisa devolver a mesma referência entre chamadas quando o valor não mudou (`getLocalIdentitySnapshot` faz cache do JSON bruto), senão é loop infinito de render. O Juiz não usa `localStorage`: o `judgeCode` na URL já é a credencial, revalidada a cada carga via `judge_authenticate`.
+
 ## Direção visual
 
-Ver `DECISIONS.md` para status de aprovação e paleta por reino (2 reinos com leitura de cor incerta, marcados para confirmação do Daniel).
+Ver `DECISIONS.md` para o histórico da paleta por reino (2 reinos tiveram leitura de cor ambígua na extração automática, já confirmados com o Daniel).
 
 - A arte é o produto — interface emoldura, não compete.
 - Duas famílias tipográficas: display com personalidade (nomes/títulos, parentesco com a caixa-alta condensada das fichas) + texto que aguenta parágrafo de habilidade.

@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import { JoinRoomBox } from "@/components/JoinRoomBox";
 
 export default function Home() {
   return (
@@ -35,24 +36,7 @@ export default function Home() {
           Ver compêndio
         </Link>
 
-        <div className="mt-10 w-full rounded-xl border border-border bg-surface/70 p-5 backdrop-blur-sm">
-          <p className="text-[11px] font-semibold uppercase tracking-widest text-muted">Sala de draft</p>
-          <div className="mt-3 flex gap-2">
-            <input
-              disabled
-              placeholder="Código da sala"
-              className="w-full rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm text-ink placeholder:text-muted/70 disabled:opacity-50"
-            />
-            <button
-              disabled
-              type="button"
-              className="shrink-0 rounded-lg border border-border px-4 py-2 text-sm font-medium text-muted disabled:opacity-50"
-            >
-              Entrar
-            </button>
-          </div>
-          <p className="mt-2 text-[11.5px] text-muted">Chega no próximo sprint — por enquanto, o compêndio já está de pé.</p>
-        </div>
+        <JoinRoomBox />
       </main>
     </div>
   );

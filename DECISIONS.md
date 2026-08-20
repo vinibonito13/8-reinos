@@ -1,4 +1,6 @@
-# Decisões — Sprint 0
+# Decisões
+
+## Sprint 0
 
 ## Local do projeto
 Criado em `D:\SISTEMA BLUFOX\8-reinos`, como projeto irmão do `fox-portal` — não tem nenhuma relação com o sistema de portal de clientes. Confirmado com o usuário antes de escaffoldar.
@@ -31,4 +33,25 @@ Duas ficaram **inconsistentes entre as tentativas de leitura** — confirmadas c
 Fichas originais (~3.5–4.3 MB cada, 3240×1920) foram redimensionadas para 1800px de largura (`full/`, ainda dá zoom) e os retratos para 900px (`portrait/`). Mapa (11811×7876 original) foi para 2400px — usado uma única vez na tela inicial, não precisa de mais que isso. Total de assets: ~9 MB para as 16 fichas + retratos + logo + mapa, ante os ~87 MB originais.
 
 ## Em aberto (não decidido — precisa do Daniel)
-- `[PREENCHER]` do prompt original: o Daniel joga quando arbitra? Se sim, juiz precisa poder ocupar assento (autoridade sobre o próprio pick vira confiança de mesa, não regra de software). Se não, mantenho juiz e assento mutuamente exclusivos — mais simples e mais defensável. **Assumindo mutuamente exclusivos até resposta**, por ser a opção mais simples e reversível.
+- `[PREENCHER]` do prompt original: o Daniel joga quando arbitra? Se sim, juiz precisa poder ocupar assento (autoridade sobre o próprio pick vira confiança de mesa, não regra de software). Se não, mantenho juiz e assento mutuamente exclusivos — mais simples e mais defensável. **Assumindo mutuamente exclusivos até resposta**, por ser a opção mais simples e reversível. (Confirmado pelo usuário como "não importa agora, seguir" — mantido como estava, revisitar se o Daniel quiser jogar algum dia.)
+
+## Sprint 2
+
+## Supabase local em vez de projeto hospedado
+O usuário optou por rodar Supabase local via Docker (`supabase start`) em vez de criar um projeto hospedado agora. Todo o schema vive em `supabase/migrations/`, versionado e reproduzível — quando for pra produção, é só `supabase link` + `supabase db push` contra o projeto real, sem reescrever nada.
+
+## Toda escrita passa por RPC `SECURITY DEFINER`, nunca INSERT/UPDATE direto
+`rooms`, `room_players`, `room_seats` têm RLS com policy de **select apenas**. Isso já bloqueia escrita direta de `anon`/`authenticated` nas tabelas (RLS sem policy pra um comando = comando negado), então as funções RPC (que rodam como dono, contornando RLS) são o único caminho de escrita — arquitetura deliberada, não acidente de permissão.
+
+## `judge_code` isolado numa tabela própria, sem policy de select nenhuma
+`room_judge_secrets(room_id, judge_code)` não tem policy de SELECT pra `anon`/`authenticated` — nem grant de tabela. Isso resolve um problema que apareceria se `judge_code` fosse coluna de `rooms`: pra Realtime funcionar em `rooms` (status mudando de `lobby`→`drafting`, etc.) a tabela precisa ser publicamente selecionável, o que vazaria o segredo do juiz pra qualquer jogador rodando `select * from rooms`. Toda validação de juiz passa por `assert_judge(room_id, judge_code)`, chamada dentro de cada RPC `judge_*`.
+
+## Duas pegadinhas do Supabase que custaram tempo de debug
+1. **RLS não é suficiente sozinha** — o PostgREST também exige `GRANT SELECT` de tabela pro role, mesmo com a policy em vigor. Sem isso, erro `42501` "permission denied", com uma dica de hint apontando exatamente o grant faltando. (`0005_grants.sql`)
+2. **Realtime não escuta nada até a tabela entrar na publication `supabase_realtime`.** Isso não dá erro nenhum — os RPCs escrevem normalmente, só que a UI simplesmente nunca recebe o evento. Descoberto testando o lobby ponta a ponta: o juiz via "1 pessoa na sala" pra sempre, mesmo com jogadores entrando e ocupando assento (confirmado direto no banco). (`0006_realtime.sql`)
+
+## Bug real: `useSyncExternalStore` com `getSnapshot` não memoizado trava o app
+A identidade do jogador (`localStorage`) precisa ser lida de um jeito seguro pra hidratação (servidor não tem `localStorage`). A primeira tentativa usou `useSyncExternalStore` com `getSnapshot: () => JSON.parse(localStorage.getItem(...))` — cada chamada cria um objeto novo, então o React acha que o valor mudou a cada render e entra em loop infinito ("Maximum update depth exceeded" / "getSnapshot should be cached"). Corrigido com um cache em `getLocalIdentitySnapshot` que só reanalisa o JSON quando a string bruta muda. Vale como lembrete pra qualquer uso futuro de `useSyncExternalStore` no projeto.
+
+## Jogador recém-entrado via refetch explícito, não só Realtime
+Depois de `join_room_by_code`, o próprio cliente que acabou de entrar podia ver a si mesmo como "espectador" por um instante — a tela renderiza antes do Realtime ecoar de volta a própria escrita. Corrigido chamando um refetch direto de `room_players` assim que a identidade local é confirmada, em vez de esperar o Realtime (que ainda cuida de refletir as ações dos outros).
